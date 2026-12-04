@@ -1,0 +1,388 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<link rel="stylesheet" href="css/map.css">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>金沢用水マップ</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+:root{
+  --sumi:#1b2a35; --ai:#24506b; --mizu:#6fb3c8; --kiri:#f4f7f8; --line:#d9e3e8;
+  --yamabuki:#f0b429; --sub:#587080;
+}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0;background:var(--kiri);color:var(--sumi);
+  font-family:"Hiragino Sans","Yu Gothic UI","Noto Sans JP",system-ui,sans-serif;line-height:1.6}
+button{font:inherit;color:inherit;cursor:pointer}
+button:focus-visible{outline:3px solid var(--yamabuki);outline-offset:2px}
+#map{position:absolute;inset:0;z-index:0}
+
+.brand{position:absolute;z-index:500;top:max(10px,env(safe-area-inset-top));left:10px;
+  background:var(--ai);color:#fff;border-radius:12px;padding:7px 14px;font-weight:700;
+  letter-spacing:.14em;font-size:15px;box-shadow:0 2px 10px rgba(27,42,53,.25)}
+
+.dock{position:absolute;z-index:600;left:0;right:0;bottom:0;pointer-events:none}
+.dock>*{pointer-events:auto}
+.fabs{display:flex;flex-direction:column;align-items:flex-end;gap:8px;padding:0 12px 10px;pointer-events:none}
+.fab{pointer-events:auto;width:46px;height:46px;border-radius:50%;border:0;background:#fff;color:var(--ai);
+  display:grid;place-items:center;box-shadow:0 2px 10px rgba(27,42,53,.3)}
+.fab.on{background:var(--ai);color:#fff}
+.fab svg{width:22px;height:22px}
+
+.sheet{background:var(--kiri);border-radius:22px 22px 0 0;padding:8px 16px calc(16px + env(safe-area-inset-bottom));
+  max-height:58vh;overflow:auto;box-shadow:0 -4px 20px rgba(27,42,53,.18)}
+.grab{width:40px;height:4px;border-radius:2px;background:var(--line);margin:0 auto 10px}
+.sheet-head{display:flex;justify-content:space-between;align-items:baseline}
+.sheet h2{margin:0;font-size:19px;letter-spacing:.06em}
+.count{color:var(--sub);font-size:13px}
+.cards{display:flex;gap:10px;overflow-x:auto;padding:12px 2px 4px;scroll-snap-type:x proximity}
+.card{flex:0 0 138px;scroll-snap-align:start;background:#fff;border:1px solid var(--line);border-radius:14px;
+  padding:10px 12px;text-align:left;display:flex;flex-direction:column;gap:2px}
+.card b{font-size:15px}
+.card small{color:var(--sub);font-size:12px}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-bottom:4px}
+
+.ghost{border:0;background:none;color:var(--ai);font-size:14px;padding:2px 0;margin-bottom:4px}
+.d-name{margin:2px 0 6px;font-size:22px}
+.chip{display:inline-block;font-size:12px;padding:1px 10px;border-radius:999px;color:#fff;background:var(--c,var(--ai))}
+.d-desc{margin:10px 0 0;font-size:15px;color:#33454f;display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
+.d-desc.open{display:block}
+.more{border:0;background:none;color:var(--ai);font-size:13px;padding:0}
+.nav{display:none;margin-top:12px;background:#fff;border:1px solid var(--line);border-radius:16px;padding:10px 14px;gap:14px;align-items:center}
+.nav.on{display:flex}
+.arrow{flex:0 0 54px;height:54px;border-radius:50%;background:var(--ai);display:grid;place-items:center}
+.arrow svg{width:30px;height:30px;transition:transform .25s}
+.n-dist{font-size:26px;font-weight:700;letter-spacing:.02em;line-height:1.2}
+.n-meta{font-size:13px;color:var(--sub)}
+.actions{margin-top:12px}
+.primary{width:100%;border:0;border-radius:14px;padding:13px;font-size:16px;font-weight:700;background:var(--ai);color:#fff}
+.primary.stop{background:#fff;color:var(--ai);border:2px solid var(--ai)}
+
+.toast{position:absolute;z-index:700;left:50%;top:calc(max(10px,env(safe-area-inset-top)) + 54px);transform:translateX(-50%);
+  max-width:calc(100% - 24px);background:var(--sumi);color:#fff;font-size:14px;padding:9px 16px;border-radius:12px;display:none;text-align:center}
+.arrive{position:absolute;z-index:800;left:12px;right:12px;top:calc(max(10px,env(safe-area-inset-top)) + 54px);
+  background:var(--yamabuki);color:var(--sumi);border-radius:18px;padding:16px 18px;display:none;box-shadow:0 6px 24px rgba(27,42,53,.35);
+  animation:pop .35s ease-out}
+.arrive h3{margin:0;font-size:22px;letter-spacing:.06em}
+.arrive p{margin:4px 0 12px}
+.arrive button{border:0;border-radius:10px;padding:8px 18px;background:var(--sumi);color:#fff;font-weight:700}
+@keyframes pop{from{transform:scale(.92);opacity:0}to{transform:none;opacity:1}}
+@media (prefers-reduced-motion:reduce){.arrive{animation:none}.arrow svg{transition:none}}
+
+.pin{width:20px;height:20px;border-radius:50%;border:3px solid #fff;box-shadow:0 1px 6px rgba(27,42,53,.5)}
+.pin.sel{width:28px;height:28px;margin:-4px 0 0 -4px;border-width:4px}
+.me{position:relative;width:22px;height:22px}
+.me i{position:absolute;inset:3px;border-radius:50%;background:#2f80ed;border:3px solid #fff;box-shadow:0 1px 5px rgba(0,0,0,.4)}
+.leaflet-control-attribution{font-size:10px}
+</style>
+</head>
+<body>
+<div id="map"></div>
+<div class="brand">金沢用水</div>
+<div class="toast" id="toast" role="status"></div>
+<div class="arrive" id="arrive" role="alert">
+  <h3>到着しました</h3>
+  <p id="arriveName"></p>
+  <button id="arriveClose">閉じる</button>
+</div>
+<div class="dock">
+  <div class="fabs">
+    <button class="fab" id="btnCompass" aria-label="コンパスをオンにする" hidden>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M15.5 8.5l-2 5-5 2 2-5z" fill="currentColor"/></svg>
+    </button>
+    <button class="fab" id="btnLocate" aria-label="現在地を表示する">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg>
+    </button>
+  </div>
+  <div class="sheet" id="sheet"></div>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+// ---------- 設定 ----------
+const SPOTS_URL = "/api/spots.json";
+const DETAIL_URL = id => `/api/spots/${id}.json`;
+const ARRIVE_M = 25;          // この距離(m)以内で「到着」
+const WALK_M_PER_MIN = 75;    // 徒歩の目安(m/分)
+const PALETTE = ["#24506b", "#c0392b", "#2f855a", "#8e5aa8", "#b7791f", "#2b8aa8", "#a23b63"];
+const ROUTE_URL = (a, b) =>
+  `https://routing.openstreetmap.de/routed-foot/route/v1/foot/${a[1]},${a[0]};${b[1]},${b[0]}?overview=full&geometries=geojson`;
+
+// ---------- 状態 ----------
+let map, spots = [], canalColor = {}, markers = {}, detailCache = {};
+let here = null, meMarker = null, accCircle = null, watchId = null;
+let target = null, navigating = false, follow = false, routeInfo = null;
+let routeLayers = [], lastRoute = { at: 0, from: null };
+let arrived = new Set(), heading = null, lastBearing = null;
+
+// ---------- 道具 ----------
+const $ = id => document.getElementById(id);
+const rad = d => d * Math.PI / 180;
+function dist(a, b) {
+  const h = Math.sin(rad(b[0] - a[0]) / 2) ** 2 +
+    Math.cos(rad(a[0])) * Math.cos(rad(b[0])) * Math.sin(rad(b[1] - a[1]) / 2) ** 2;
+  return 2 * 6371000 * Math.asin(Math.sqrt(h));
+}
+function bearing(a, b) {
+  const y = Math.sin(rad(b[1] - a[1])) * Math.cos(rad(b[0]));
+  const x = Math.cos(rad(a[0])) * Math.sin(rad(b[0])) -
+    Math.sin(rad(a[0])) * Math.cos(rad(b[0])) * Math.cos(rad(b[1] - a[1]));
+  return (Math.atan2(y, x) * 180 / Math.PI + 360) % 360;
+}
+const fmt = m => m >= 1000 ? (m / 1000).toFixed(1) + " km" : Math.round(m) + " m";
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text != null) e.textContent = text;
+  return e;
+}
+let toastTimer;
+function toast(msg) {
+  const t = $("toast"); t.textContent = msg; t.style.display = "block";
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.style.display = "none", 4500);
+}
+const ARROW_SVG = '<svg viewBox="0 0 24 24" fill="#fff"><path d="M12 2l7 18-7-4-7 4z"/></svg>';
+
+// ---------- 起動 ----------
+async function init() {
+  map = L.map("map", { zoomControl: false }).setView([36.56, 136.66], 13);
+  L.control.zoom({ position: "topright" }).addTo(map);
+  L.tileLayer("https://cyberjapandata.gsi.go.jp/xyz/pale/{z}/{x}/{y}.png", {
+    attribution: '<a href="https://maps.gsi.go.jp/development/ichiran.html">地理院タイル</a>',
+    minZoom: 5, maxZoom: 18
+  }).addTo(map);
+  map.on("dragstart", () => { follow = false; $("btnLocate").classList.remove("on"); });
+
+  try {
+    const r = await fetch(SPOTS_URL);
+    if (!r.ok) throw new Error(r.status);
+    spots = (await r.json()).spots;
+  } catch (e) {
+    toast("スポットを読み込めませんでした。時間をおいて再読み込みしてください");
+    return;
+  }
+  [...new Set(spots.map(s => s.canal_name))].forEach((c, i) => canalColor[c] = PALETTE[i % PALETTE.length]);
+  spots.forEach(s => {
+    markers[s.id] = L.marker([s.lat, s.lng], { icon: pinIcon(s, false), title: s.name })
+      .addTo(map).on("click", () => selectSpot(s.id, false));
+  });
+  if (spots.length) map.fitBounds(L.latLngBounds(spots.map(s => [s.lat, s.lng])), { padding: [40, 40] });
+  renderList();
+
+  $("btnLocate").onclick = locateMe;
+  $("arriveClose").onclick = () => $("arrive").style.display = "none";
+  if (typeof DeviceOrientationEvent !== "undefined") {
+    $("btnCompass").hidden = false;
+    $("btnCompass").onclick = enableCompass;
+  }
+}
+
+function pinIcon(s, sel) {
+  const c = canalColor[s.canal_name] || PALETTE[0];
+  return L.divIcon({
+    className: "", iconSize: sel ? [28, 28] : [20, 20], iconAnchor: sel ? [14, 14] : [10, 10],
+    html: `<div class="pin${sel ? " sel" : ""}" style="background:${c}"></div>`
+  });
+}
+function markSelected(id) {
+  spots.forEach(s => markers[s.id].setIcon(pinIcon(s, s.id === id)));
+}
+
+// ---------- 画面(ボトムシート) ----------
+function renderList() {
+  target = null; navigating = false; routeInfo = null; clearRoute(); markSelected(null);
+  const s = $("sheet"); s.replaceChildren(el("div", "grab"));
+  const head = el("div", "sheet-head");
+  head.append(el("h2", null, "用水をめぐる"), el("span", "count", spots.length + " か所"));
+  s.append(head);
+  const row = el("div", "cards");
+  const list = [...spots];
+  if (here) list.sort((a, b) => dist(here, [a.lat, a.lng]) - dist(here, [b.lat, b.lng]));
+  list.forEach(sp => {
+    const b = el("button", "card");
+    const dot = el("i", "dot"); dot.style.background = canalColor[sp.canal_name];
+    b.append(dot, el("b", null, sp.name),
+      el("small", null, here ? "ここから " + fmt(dist(here, [sp.lat, sp.lng])) : (sp.canal_name || "")));
+    b.onclick = () => selectSpot(sp.id, true);
+    row.append(b);
+  });
+  s.append(row);
+}
+
+async function getDetail(id) {
+  if (detailCache[id]) return detailCache[id];
+  try {
+    const r = await fetch(DETAIL_URL(id));
+    if (!r.ok) throw new Error(r.status);
+    return detailCache[id] = await r.json();
+  } catch (e) { return null; }
+}
+
+async function selectSpot(id, fly) {
+  const sp = spots.find(x => x.id === id);
+  target = sp; navigating = false; routeInfo = null; clearRoute(); markSelected(id);
+  if (fly) map.flyTo([sp.lat, sp.lng], Math.max(map.getZoom(), 16), { duration: .6 });
+  renderDetail(sp, detailCache[id] || null, !detailCache[id]);
+  if (!detailCache[id]) {
+    const d = await getDetail(id);
+    if (target && target.id === id) renderDetail(sp, d, false);
+  }
+}
+
+function renderDetail(sp, d, loading) {
+  const s = $("sheet"); s.replaceChildren(el("div", "grab"));
+  const back = el("button", "ghost", "← 一覧にもどる"); back.onclick = renderList;
+  s.append(back, el("h2", "d-name", sp.name));
+  const chip = el("span", "chip", sp.canal_name || "用水");
+  chip.style.setProperty("--c", canalColor[sp.canal_name] || PALETTE[0]);
+  s.append(chip);
+  const desc = el("p", "d-desc", loading ? "読み込み中…" : (d && d.description) || "説明は準備中です。");
+  s.append(desc);
+  if (d && d.description && d.description.length > 90) {
+    const more = el("button", "more", "続きを読む");
+    more.onclick = () => { desc.classList.toggle("open"); more.textContent = desc.classList.contains("open") ? "閉じる" : "続きを読む"; };
+    s.append(more);
+  }
+  const nav = el("div", "nav"); nav.id = "nav";
+  const arrow = el("div", "arrow"); arrow.innerHTML = ARROW_SVG;
+  const txt = el("div"); const dd = el("div", "n-dist"); dd.id = "nDist";
+  const mm = el("div", "n-meta"); mm.id = "nMeta";
+  txt.append(dd, mm); nav.append(arrow, txt); s.append(nav);
+  const act = el("div", "actions");
+  const go = el("button", navigating ? "primary stop" : "primary", navigating ? "案内を終了" : "ここへ案内");
+  go.onclick = () => navigating ? stopNav() : startNav();
+  act.append(go); s.append(act);
+  updateNav();
+}
+
+function updateNav() {
+  const n = $("nav"); if (!n || !target || !here) return;
+  const to = [target.lat, target.lng], m = dist(here, to);
+  n.classList.add("on");
+  $("nDist").textContent = "あと " + fmt(m);
+  if (navigating && routeInfo) {
+    $("nMeta").textContent = "徒歩 約" + Math.max(1, Math.ceil(routeInfo.dist / WALK_M_PER_MIN)) + "分(道のり " + fmt(routeInfo.dist) + ")";
+  } else if (navigating) {
+    $("nMeta").textContent = "道順を調べています…";
+  } else {
+    $("nMeta").textContent = "直線距離。「ここへ案内」で道順を表示";
+  }
+  lastBearing = bearing(here, to); updateArrow();
+}
+function updateArrow() {
+  const a = document.querySelector(".arrow svg");
+  if (a && lastBearing != null) a.style.transform = `rotate(${lastBearing - (heading || 0)}deg)`;
+}
+
+// ---------- 現在地 ----------
+function startWatch() {
+  if (watchId != null) return;
+  if (!navigator.geolocation) { toast("この端末では現在地を取得できません"); return; }
+  watchId = navigator.geolocation.watchPosition(onPos, err => {
+    watchId = null;
+    toast(err.code === 1 ? "位置情報が許可されていません。ブラウザの設定で許可してください" : "現在地を取得できませんでした");
+  }, { enableHighAccuracy: true, maximumAge: 2000, timeout: 20000 });
+}
+function locateMe() {
+  follow = true; $("btnLocate").classList.add("on");
+  if (here) map.flyTo(here, Math.max(map.getZoom(), 17), { duration: .6 });
+  else toast("現在地を探しています…");
+  startWatch();
+}
+function onPos(p) {
+  const first = !here;
+  here = [p.coords.latitude, p.coords.longitude];
+  if (!meMarker) {
+    meMarker = L.marker(here, { icon: L.divIcon({ className: "", html: '<div class="me"><i></i></div>', iconSize: [22, 22] }), zIndexOffset: 1000, interactive: false }).addTo(map);
+    accCircle = L.circle(here, { radius: p.coords.accuracy, color: "#2f80ed", weight: 1, fillOpacity: .1, interactive: false }).addTo(map);
+  } else {
+    meMarker.setLatLng(here); accCircle.setLatLng(here); accCircle.setRadius(p.coords.accuracy);
+  }
+  if (first && follow) map.flyTo(here, Math.max(map.getZoom(), 17), { duration: .6 });
+  else if (follow) map.panTo(here, { animate: true });
+  if (first && !target) renderList();
+  updateNav();
+  if (navigating && target) {
+    if (dist(here, [target.lat, target.lng]) <= ARRIVE_M && !arrived.has(target.id)) arrive();
+    else if (Date.now() - lastRoute.at > 15000 && dist(here, lastRoute.from) > 40) doRoute(false);
+  }
+}
+
+// ---------- コンパス ----------
+async function enableCompass() {
+  try {
+    if (typeof DeviceOrientationEvent.requestPermission === "function") {
+      if (await DeviceOrientationEvent.requestPermission() !== "granted") { toast("コンパスが許可されませんでした"); return; }
+    }
+    window.addEventListener("deviceorientationabsolute", onOrient, true);
+    window.addEventListener("deviceorientation", onOrient, true);
+    $("btnCompass").classList.add("on");
+    toast("スマホの向きに合わせて矢印が回ります");
+  } catch (e) { toast("この端末ではコンパスを使えません"); }
+}
+function onOrient(e) {
+  let h = null;
+  if (e.webkitCompassHeading != null) h = e.webkitCompassHeading;
+  else if (e.absolute && e.alpha != null) h = 360 - e.alpha;
+  if (h != null) { heading = h; updateArrow(); }
+}
+
+// ---------- 道順 ----------
+async function startNav() {
+  if (!here) {
+    follow = true; startWatch();
+    toast("現在地を取得してから、もう一度「ここへ案内」を押してください");
+    return;
+  }
+  navigating = true; follow = true; $("btnLocate").classList.add("on");
+  arrived.delete(target.id);
+  renderDetail(target, detailCache[target.id] || null, false);
+  await doRoute(true);
+}
+function stopNav() {
+  navigating = false; routeInfo = null; clearRoute();
+  renderDetail(target, detailCache[target.id] || null, false);
+}
+async function doRoute(fit) {
+  if (!navigating || !here || !target) return;
+  const to = [target.lat, target.lng];
+  lastRoute = { at: Date.now(), from: here };
+  try {
+    const r = await fetch(ROUTE_URL(here, to));
+    if (!r.ok) throw new Error(r.status);
+    const j = await r.json(), rt = j.routes && j.routes[0];
+    if (!rt) throw new Error("no route");
+    if (!navigating) return;
+    routeInfo = { dist: rt.distance };
+    drawRoute(rt.geometry.coordinates.map(c => [c[1], c[0]]), false, fit);
+  } catch (e) {
+    routeInfo = null;
+    drawRoute([here, to], true, fit);
+    toast("道順を取得できませんでした。直線で表示しています");
+  }
+  updateNav();
+}
+function drawRoute(pts, straight, fit) {
+  clearRoute();
+  const casing = L.polyline(pts, { color: "#fff", weight: 9, opacity: .95, lineCap: "round", interactive: false });
+  const line = L.polyline(pts, { color: straight ? "#24506b" : "#f0b429", weight: 5, opacity: 1, lineCap: "round", dashArray: straight ? "2 10" : null, interactive: false });
+  routeLayers = [casing.addTo(map), line.addTo(map)];
+  if (fit) { follow = false; $("btnLocate").classList.remove("on"); map.fitBounds(line.getBounds(), { padding: [60, 60] }); }
+}
+function clearRoute() { routeLayers.forEach(l => map.removeLayer(l)); routeLayers = []; }
+
+// ---------- 到着 ----------
+function arrive() {
+  arrived.add(target.id);
+  navigating = false; routeInfo = null; clearRoute();
+  $("arriveName").textContent = target.name + "に着きました。説明を読んでみましょう。";
+  $("arrive").style.display = "block";
+  if (navigator.vibrate) navigator.vibrate([200, 100, 200]);
+  renderDetail(target, detailCache[target.id] || null, false);
+}
+
+init();
+</script>
+</body>
+</html>
