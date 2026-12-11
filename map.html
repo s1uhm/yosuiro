@@ -101,8 +101,8 @@ button:focus-visible{outline:3px solid var(--yamabuki);outline-offset:2px}
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
 // ---------- 設定 ----------
-const SPOTS_URL = "/api/spots.json";
-const DETAIL_URL = id => `/api/spots/${id}.json`;
+const SPOTS_URL = "api/spots.json";
+const DETAIL_URL = id => `api/spots/${id}.json`;
 const ARRIVE_M = 25;          // この距離(m)以内で「到着」
 const WALK_M_PER_MIN = 75;    // 徒歩の目安(m/分)
 const PALETTE = ["#24506b", "#c0392b", "#2f855a", "#8e5aa8", "#b7791f", "#2b8aa8", "#a23b63"];
